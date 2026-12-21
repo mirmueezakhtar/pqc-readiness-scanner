@@ -1,0 +1,2 @@
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 deploy@ci
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ mueez@laptop
