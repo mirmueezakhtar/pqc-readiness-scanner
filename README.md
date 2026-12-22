@@ -4,7 +4,7 @@
 
 Finds cryptography in your code, configs, certificates and TLS servers that will not survive quantum computers (RSA, ECC, Diffie-Hellman) or is already weak today (MD5, SHA-1, DES, 3DES, RC4, ECB, keys under 2048 bits). It outputs a crypto inventory as a CycloneDX CBOM, SARIF for GitHub code scanning, or a readable list with a migration hint for each item.
 
-NIST published the first post-quantum standards (ML-KEM, ML-DSA, SLH-DSA) in 2024, and agencies now ask organisations to know where they use quantum-vulnerable crypto. The first step is always the same: make a list. Doing that by grepping five languages by hand is slow and easy to get wrong, so I wrote this.
+NIST published the first post-quantum standards (ML-KEM, ML-DSA, SLH-DSA) in 2024, and agencies now ask organisations to know where they use quantum-vulnerable crypto. The first step is always the same: make a list. Doing that by grepping five languages by hand is slow and easy to get wrong.
 
 ## What it looks at
 
@@ -13,9 +13,9 @@ NIST published the first post-quantum standards (ML-KEM, ML-DSA, SLH-DSA) in 202
 | Python, JavaScript/TypeScript, Java/Kotlin, Go, C# | language-specific patterns for library calls (`rsa.generate_private_key`, `generateKeyPairSync("rsa")`, `KeyPairGenerator.getInstance("EC")`, `rsa.GenerateKey`, `RSA.Create()`, ...) |
 | Configs (nginx, ssh, yaml, env, Terraform, ...) | cipher strings, `ssl_dhparam`, `ssh-rsa`, PEM headers |
 | Certificates (`.pem`, `.crt`, `.cer`, `.der`) | public key type and size, signature hash, expiry |
-| Live servers (`--tls host`) | negotiated TLS version, cipher, key exchange, certificate |
+| Live servers (`--tls host`) | TLS version, cipher, certificate, and if the server supports the hybrid key exchange X25519MLKEM768 |
 
-Each finding is either **QUANTUM** (fine today, broken by Shor's algorithm later; plan a migration) or **WEAK NOW** (fix soon).
+Each finding is either **QUANTUM** (fine today, broken by Shor's algorithm later; plan a migration) or **WEAK NOW** (fix soon). ML-KEM, ML-DSA and SLH-DSA that are in use already are counted as **ready**.
 
 ## Install
 
@@ -64,7 +64,7 @@ pqc-readiness-scanner . --exclude "tests/*" --exit-code --fail-on high
 | `-o FILE` | write to a file |
 | `--tls HOST[:PORT]` | inspect a live TLS endpoint (repeatable) |
 | `--exclude GLOB` | skip matching paths (repeatable) |
-| `--only weak\|quantum` | filter by kind |
+| `--only weak\|quantum\|ready` | filter by kind |
 | `--exit-code` | exit 1 when a finding is at or above `--fail-on` (default medium) |
 
 ### The CBOM
@@ -97,6 +97,10 @@ Each algorithm (and key size) becomes one `cryptographic-asset` component, with 
 
 Files are walked (skipping `.git`, `node_modules`, `venv`, build folders) and picked by extension. Each line is checked against a list of regex rules; most rules only apply to one language so a Go call name in a Python file is not reported. Comment-only lines are skipped. A key size under 2048 is flagged when it appears on the same line as an RSA/DH/DSA call or on the next line. Certificates are parsed with `cryptography`. TLS checks open one connection with verification turned off, because the goal is to inspect, not to trust.
 
+Python can not tell which key exchange group was used. So `hybrid.py` builds one ClientHello by hand that offers only X25519MLKEM768 without a key. A server that supports it answers "please retry with this group", all others answer with an error. That is enough to know, and no post-quantum library is needed.
+
+In cipher strings like `HIGH:!RC4:!MD5`, the parts with `!` are switched off and not reported.
+
 ## Compared to other tools
 
 - **IBM sonar-cryptography** builds a CBOM with real data-flow analysis through SonarQube. Much more precise, but you need a SonarQube server and it covers Java and Python.
@@ -106,7 +110,8 @@ Files are walked (skipping `.git`, `node_modules`, `venv`, build folders) and pi
 
 - Pattern based. It can miss crypto hidden behind wrappers or config values, and it can flag a call that is never run.
 - It does not know which library version you use, so it cannot tell if a TLS library already offers hybrid PQC groups.
-- `--tls` reports what your client and the server agreed on, not every cipher the server accepts.
+- `--tls` reports one connection, not every cipher the server accepts.
+- `HIGH`, `DEFAULT` and other groups in cipher strings are not expanded.
 
 ## Development
 
