@@ -15,8 +15,11 @@ SARIF_LEVEL = {"high": "error", "medium": "warning", "low": "note"}
 
 
 def text(rep: Report) -> str:
+    ready = Counter(f.algorithm for f in rep.findings if f.risk == "ready")
+    done = "already post-quantum: " + ", ".join(f"{a} {n}" for a, n in ready.most_common()) if ready else ""
+    rep = Report([f for f in rep.findings if f.risk != "ready"], rep.files_scanned, rep.errors)
     if not rep.findings:
-        return f"No quantum-vulnerable or weak crypto found in {rep.files_scanned} files."
+        return f"No quantum-vulnerable or weak crypto found in {rep.files_scanned} files." + (f"\n{done}" if done else "")
     lines = []
     for f in sorted(rep.findings, key=lambda f: ({"high": 0, "medium": 1, "low": 2}[f.severity], f.location, f.line)):
         where = f"{f.location}:{f.line}" if f.line else f.location
@@ -31,6 +34,8 @@ def text(rep: Report) -> str:
     lines.append("")
     lines.append(f"{len(rep.findings)} findings in {rep.files_scanned} files: {weak} weak today, {len(rep.findings) - weak} quantum-vulnerable")
     lines.append("by algorithm: " + ", ".join(f"{a} {n}" for a, n in c.most_common()))
+    if done:
+        lines.append(done)
     return "\n".join(lines)
 
 
@@ -39,6 +44,7 @@ def to_json(rep: Report) -> str:
 
 
 def sarif(rep: Report) -> str:
+    rep = Report([f for f in rep.findings if f.risk != "ready"], rep.files_scanned, rep.errors)
     used = {f.rule for f in rep.findings}
     rules = [{"id": r.id, "name": r.algorithm, "shortDescription": {"text": f"{r.algorithm} usage ({r.risk})"},
               "help": {"text": f.migration if (f := next((x for x in rep.findings if x.rule == r.id), None)) else ""}}
@@ -61,7 +67,8 @@ def sarif(rep: Report) -> str:
 
 def _asset_props(f: Finding) -> dict:
     nist = {"RSA": 0, "ECDSA": 0, "ECDH": 0, "DH": 0, "DSA": 0, "Ed25519": 0, "X25519": 0, "MD5": 0, "SHA-1": 0,
-            "DES": 0, "3DES": 0, "RC4": 0, "ECB": 0}
+            "DES": 0, "3DES": 0, "RC4": 0, "ECB": 0,
+            "ML-KEM": 3, "ML-DSA": 3, "SLH-DSA": 1}
     algo = {"primitive": f.primitive if f.primitive != "protocol" else "other",
             "nistQuantumSecurityLevel": nist.get(f.algorithm, 0)}
     if f.key_size:

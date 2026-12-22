@@ -7,7 +7,8 @@ import ssl
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .rules import CERT_EXT, LANG_BY_EXT, MIGRATION, RULES, SMALL_KEY, TEXT_EXT
+from .hybrid import supports_hybrid
+from .rules import CERT_EXT, LANG_BY_EXT, MIGRATION, RULES, SMALL_KEY, SWITCHED_OFF, TEXT_EXT
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox", "vendor", "target", ".idea"}
 MAX_BYTES = 2_000_000
@@ -49,6 +50,7 @@ def scan_text(text: str, location: str, lang: str | None, source: str = "code") 
     for n, line in enumerate(text.splitlines(), 1):
         if len(line) > 2000 or _comment_only(line):
             continue
+        original, line = line, SWITCHED_OFF.sub("", line) if source != "code" else line
         seen = set()
         for rule in RULES:
             if rule.languages and lang not in rule.languages:
@@ -56,7 +58,7 @@ def scan_text(text: str, location: str, lang: str | None, source: str = "code") 
             if rule.pattern.search(line) and rule.algorithm not in seen:
                 seen.add(rule.algorithm)
                 out.append(Finding(rule.id, rule.algorithm, rule.risk, rule.severity, rule.primitive, location, n,
-                                   line.strip()[:160], migration=MIGRATION.get(rule.algorithm, ""), source=source))
+                                   original.strip()[:160], migration=MIGRATION.get(rule.algorithm, ""), source=source))
         m = SMALL_KEY.search(line)
         if m:
             # key size on the same line as the algorithm, or on the line right after it
@@ -167,9 +169,18 @@ def scan_tls(host: str, port: int = 443, timeout: float = 8) -> list[Finding]:
         out.append(Finding("tls-version", version, "weak", "high", "protocol", loc, detail=f"server negotiated {version}",
                            migration="Disable TLS < 1.2, prefer TLS 1.3.", source="tls"))
     kex = "ECDH" if "ECDHE" in cipher or version == "TLSv1.3" else "RSA" if cipher.startswith(("AES", "DES")) else "DH" if "DHE" in cipher else ""
-    if kex:
+    hybrid = False
+    if version == "TLSv1.3":
+        try:
+            hybrid = supports_hybrid(host, port, timeout)
+        except OSError:
+            pass
+    if hybrid:
+        out.append(Finding("tls-hybrid", "ML-KEM", "ready", "low", "kem", loc, detail="supports the hybrid key exchange X25519MLKEM768",
+                           source="tls"))
+    elif kex:
         out.append(Finding("tls-kex", kex, "quantum", "medium", "key-agree", loc,
-                           detail=f"{version} {cipher}: classical key exchange, traffic recorded today can be decrypted later",
+                           detail=f"{version} {cipher}: no hybrid key exchange, traffic recorded today can be decrypted later",
                            migration="Enable hybrid X25519MLKEM768 (OpenSSL 3.5+, BoringSSL, recent nginx/Caddy).", source="tls"))
     for weak in ("RC4", "3DES", "DES-CBC", "MD5"):
         if weak in cipher:

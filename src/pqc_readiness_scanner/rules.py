@@ -3,6 +3,7 @@
 risk:
   quantum   broken by a large quantum computer (Shor): RSA, ECC, DH. Plan migration.
   weak      already weak today (MD5, SHA-1, DES, RC4, small keys). Fix now.
+  ready     post-quantum algorithms that are in use already. Not a problem, only counted.
 """
 
 from __future__ import annotations
@@ -73,7 +74,14 @@ RULES: list[Rule] = [
     R("des", "DES", "weak", "high", "block-cipher", r"Cipher\.getInstance\(\s*\"DES/|\bfrom\s+Crypto\.Cipher\s+import\s+DES\b(?!3)|\bdes\.NewCipher\b|createCipheriv\(\s*['\"]des-(?:cbc|ecb)"),
     R("rc4", "RC4", "weak", "high", "stream-cipher", r"\bARC4\b|\bRC4\b|\brc4\.NewCipher\b"),
     R("ecb", "ECB", "weak", "medium", "block-cipher", r"\bMODE_ECB\b|\bmodes\.ECB\(|/ECB/|aes-\d+-ecb"),
+    # already migrated
+    R("ml-kem", "ML-KEM", "ready", "low", "kem", r"\bX25519MLKEM768\b|\bSecP(?:256r1|384r1)MLKEM\d+\b|\bML[-_]?KEM(?:[-_]?(?:512|768|1024))?\b|\bmlkem(?:512|768|1024)?(?:x25519)?\b|\bsntrup761x25519\b"),
+    R("ml-dsa", "ML-DSA", "ready", "low", "signature", r"\bML[-_]?DSA(?:[-_]?(?:44|65|87))?\b"),
+    R("slh-dsa", "SLH-DSA", "ready", "low", "signature", r"\bSLH[-_]?DSA\b|\bSPHINCS(?:\+|PLUS)\b"),
 ]
+
+# "HIGH:!RC4:!MD5" switches these off
+SWITCHED_OFF = re.compile(r"(?<=[:\s'\"=,])!\w[\w+-]*")
 
 SMALL_KEY = re.compile(r"(?:key_size|keysize|modulusLength|bits|KeySize|initialize)\s*[=:(]\s*(512|768|1024|1536)\b", re.I)
 
